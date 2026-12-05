@@ -20,6 +20,7 @@ import android.view.Surface;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
 import dev.rikka.tools.refine.Refine;
 import io.github.jqssun.displayextend.shizuku.ServiceUtils;
@@ -33,6 +34,7 @@ public class PureBlackActivity extends AppCompatActivity {
   private final boolean hasShizukuPermission = ShizukuUtils.hasPermission();
   private IInputManager inputManager;
   private boolean useRealScreenOff;
+  private boolean volumeOnlyWake;
 
   public static class ExitReceiver extends BroadcastReceiver {
     @Override
@@ -131,7 +133,10 @@ public class PureBlackActivity extends AppCompatActivity {
             ServiceUtils.getInputManager().injectInputEvent(event, 0);
             return true;
           }
-          finish();
+          // Consume local touches even if the digitizer stays active in a pocket.
+          if (!volumeOnlyWake) {
+            finish();
+          }
           return true;
         });
     if (ShizukuUtils.hasPermission()) {
@@ -139,6 +144,17 @@ public class PureBlackActivity extends AppCompatActivity {
       TouchpadActivity.setFocus(inputManager, State.lastSingleAppDisplay);
       TouchpadAccessibilityService.startServiceByShizuku(this);
       _powerOffScreen();
+      if (volumeOnlyWake) {
+        getOnBackPressedDispatcher()
+            .addCallback(
+                this,
+                new OnBackPressedCallback(true) {
+                  @Override
+                  public void handleOnBackPressed() {
+                    // An accidental edge swipe must not dismiss the black screen.
+                  }
+                });
+      }
       new Handler()
           .postDelayed(
               () -> {
@@ -170,6 +186,8 @@ public class PureBlackActivity extends AppCompatActivity {
       try {
         State.userService.startListenVolumeKey();
         State.userService.setScreenPower(SurfaceControl.POWER_MODE_OFF);
+        // Keep tap-to-exit available if Shizuku is absent or the IPC failed.
+        volumeOnlyWake = true;
       } catch (RemoteException e) {
         State.log("powerOffScreen failed: " + e.getMessage());
       }

@@ -1,0 +1,34 @@
+name: Build Extend APK
+on:
+  workflow_dispatch:
+  push:
+    branches: [volume-only-wake]
+permissions:
+  contents: read
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager "platforms;android-37" "build-tools;37.0.0"
+      - run: bash gradlew --no-daemon :app:testDebugUnitTest :app:assembleDebug
+      - name: Verify APK signature and calculate SHA-256
+        run: |
+          cd app/build/outputs/apk/debug
+          "$ANDROID_HOME/build-tools/37.0.0/apksigner" verify --verbose app-debug.apk
+          sha256sum app-debug.apk | tee SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Extend-volume-only-debug
+          path: |
+            app/build/outputs/apk/debug/app-debug.apk
+            app/build/outputs/apk/debug/SHA256SUMS
+          if-no-files-found: error
