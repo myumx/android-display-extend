@@ -22,6 +22,9 @@ import android.view.Window;
 import android.view.WindowManager;
 import androidx.activity.OnBackPressedCallback;
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.view.WindowCompat;
+import androidx.core.view.WindowInsetsCompat;
+import androidx.core.view.WindowInsetsControllerCompat;
 import dev.rikka.tools.refine.Refine;
 import io.github.jqssun.displayextend.shizuku.ServiceUtils;
 import io.github.jqssun.displayextend.shizuku.ShizukuUtils;
@@ -41,7 +44,7 @@ public class PureBlackActivity extends AppCompatActivity {
     public void onReceive(Context context, Intent intent) {
       if ("io.github.jqssun.displayextend.EXIT_PURE_BLACK".equals(intent.getAction())) {
         if (State.isInPureBlackActivity != null) {
-          State.log("WakeV2: volume broadcast");
+          State.log("WakeV3: volume broadcast");
           State.isInPureBlackActivity.finish();
         }
       }
@@ -80,12 +83,18 @@ public class PureBlackActivity extends AppCompatActivity {
     setContentView(view);
 
     useRealScreenOff = Pref.getUseRealScreenOff();
-    State.log("WakeV2: real=" + useRealScreenOff + " permission=" + hasShizukuPermission
+    State.log("WakeV3: real=" + useRealScreenOff + " permission=" + hasShizukuPermission
         + " service=" + (State.userService != null));
     if (useRealScreenOff) {
+      // Hide the gesture handle only in the physical screen-off window.
+      // Android retains Home/Overview: an edge swipe can reveal transient bars.
+      WindowInsetsControllerCompat bars = WindowCompat.getInsetsController(window, view);
+      bars.setSystemBarsBehavior(
+          WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+      bars.hide(WindowInsetsCompat.Type.systemBars());
       getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
         @Override public void handleOnBackPressed() {
-          State.log("WakeV2: back ignored");
+          State.log("WakeV3: back ignored");
         }
       });
     }
@@ -152,7 +161,7 @@ public class PureBlackActivity extends AppCompatActivity {
         });
     if (useRealScreenOff && (!hasShizukuPermission || State.userService == null)) {
       // Keep key focus here so local volume keys can dismiss the fallback.
-      State.log("WakeV2: black fallback, local volume keys");
+      State.log("WakeV3: black fallback, local volume keys");
       return;
     }
     if (ShizukuUtils.hasPermission()) {
@@ -190,7 +199,7 @@ public class PureBlackActivity extends AppCompatActivity {
   public boolean dispatchTouchEvent(MotionEvent event) {
     if (useRealScreenOff && !_isExternalDevice(event)) {
       if (!touchLogged) {
-        State.log("WakeV2: blocked local touch");
+        State.log("WakeV3: blocked local touch");
         touchLogged = true;
       }
       return true;
@@ -203,7 +212,7 @@ public class PureBlackActivity extends AppCompatActivity {
       try {
         State.userService.startListenVolumeKey();
         State.userService.setScreenPower(SurfaceControl.POWER_MODE_OFF);
-        State.log("WakeV2: sent screen off");
+        State.log("WakeV3: sent screen off");
         return true;
       } catch (RemoteException e) {
         State.log("powerOffScreen failed: " + e.getMessage());
@@ -215,7 +224,7 @@ public class PureBlackActivity extends AppCompatActivity {
 
   @Override
   public void onDestroy() {
-    State.log("WakeV2: destroyed finishing=" + isFinishing());
+    State.log("WakeV3: destroyed finishing=" + isFinishing());
     super.onDestroy();
     State.isInPureBlackActivity = null;
     if (useRealScreenOff && State.userService != null) {
@@ -250,7 +259,7 @@ public class PureBlackActivity extends AppCompatActivity {
   public boolean onKeyDown(int keyCode, KeyEvent event) {
     if (useRealScreenOff) {
       if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-        State.log("WakeV2: volume key");
+        State.log("WakeV3: volume key");
         finish();
         return true;
       }
