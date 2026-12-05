@@ -2,7 +2,7 @@ name: Build Extend APK
 on:
   workflow_dispatch:
   push:
-    branches: [volume-only-wake]
+    branches: [main, volume-only-wake]
 permissions:
   contents: read
 jobs:
