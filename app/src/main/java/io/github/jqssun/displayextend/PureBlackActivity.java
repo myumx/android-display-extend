@@ -34,13 +34,14 @@ public class PureBlackActivity extends AppCompatActivity {
   private final boolean hasShizukuPermission = ShizukuUtils.hasPermission();
   private IInputManager inputManager;
   private boolean useRealScreenOff;
-  private boolean volumeOnlyWake;
+  private boolean touchLogged;
 
   public static class ExitReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
       if ("io.github.jqssun.displayextend.EXIT_PURE_BLACK".equals(intent.getAction())) {
         if (State.isInPureBlackActivity != null) {
+          State.log("WakeV2: volume broadcast");
           State.isInPureBlackActivity.finish();
         }
       }
@@ -79,9 +80,19 @@ public class PureBlackActivity extends AppCompatActivity {
     setContentView(view);
 
     useRealScreenOff = Pref.getUseRealScreenOff();
+    State.log("WakeV2: real=" + useRealScreenOff + " permission=" + hasShizukuPermission
+        + " service=" + (State.userService != null));
+    if (useRealScreenOff) {
+      getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
+        @Override public void handleOnBackPressed() {
+          State.log("WakeV2: back ignored");
+        }
+      });
+    }
 
     view.setOnGenericMotionListener(
         (v, event) -> {
+          if (useRealScreenOff) return true;
           TouchpadActivity.setFocus(inputManager, Display.DEFAULT_DISPLAY);
           view.requestFocus();
           view.requestFocusFromTouch();
@@ -134,27 +145,21 @@ public class PureBlackActivity extends AppCompatActivity {
             return true;
           }
           // Consume local touches even if the digitizer stays active in a pocket.
-          if (!volumeOnlyWake) {
+          if (!useRealScreenOff) {
             finish();
           }
           return true;
         });
+    if (useRealScreenOff && (!hasShizukuPermission || State.userService == null)) {
+      // Keep key focus here so local volume keys can dismiss the fallback.
+      State.log("WakeV2: black fallback, local volume keys");
+      return;
+    }
     if (ShizukuUtils.hasPermission()) {
       inputManager = ServiceUtils.getInputManager();
       TouchpadActivity.setFocus(inputManager, State.lastSingleAppDisplay);
       TouchpadAccessibilityService.startServiceByShizuku(this);
-      _powerOffScreen();
-      if (volumeOnlyWake) {
-        getOnBackPressedDispatcher()
-            .addCallback(
-                this,
-                new OnBackPressedCallback(true) {
-                  @Override
-                  public void handleOnBackPressed() {
-                    // An accidental edge swipe must not dismiss the black screen.
-                  }
-                });
-      }
+      if (useRealScreenOff && !_powerOffScreen()) return;
       new Handler()
           .postDelayed(
               () -> {
@@ -181,21 +186,36 @@ public class PureBlackActivity extends AppCompatActivity {
     }
   }
 
-  private void _powerOffScreen() {
+  @Override
+  public boolean dispatchTouchEvent(MotionEvent event) {
+    if (useRealScreenOff && !_isExternalDevice(event)) {
+      if (!touchLogged) {
+        State.log("WakeV2: blocked local touch");
+        touchLogged = true;
+      }
+      return true;
+    }
+    return super.dispatchTouchEvent(event);
+  }
+
+  private boolean _powerOffScreen() {
     if (useRealScreenOff && State.userService != null) {
       try {
         State.userService.startListenVolumeKey();
         State.userService.setScreenPower(SurfaceControl.POWER_MODE_OFF);
-        // Keep tap-to-exit available if Shizuku is absent or the IPC failed.
-        volumeOnlyWake = true;
+        State.log("WakeV2: sent screen off");
+        return true;
       } catch (RemoteException e) {
         State.log("powerOffScreen failed: " + e.getMessage());
       }
     }
+    TouchpadActivity.setFocus(inputManager, Display.DEFAULT_DISPLAY);
+    return false;
   }
 
   @Override
   public void onDestroy() {
+    State.log("WakeV2: destroyed finishing=" + isFinishing());
     super.onDestroy();
     State.isInPureBlackActivity = null;
     if (useRealScreenOff && State.userService != null) {
@@ -230,7 +250,7 @@ public class PureBlackActivity extends AppCompatActivity {
   public boolean onKeyDown(int keyCode, KeyEvent event) {
     if (useRealScreenOff) {
       if (keyCode == KeyEvent.KEYCODE_VOLUME_UP || keyCode == KeyEvent.KEYCODE_VOLUME_DOWN) {
-        super.onKeyDown(keyCode, event);
+        State.log("WakeV2: volume key");
         finish();
         return true;
       }
